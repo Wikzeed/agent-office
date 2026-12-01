@@ -1,0 +1,6 @@
+{
+  "port": 4317,
+  "workingWindowSeconds": 30,
+  "offlineAfterMinutes": 10,
+  "pricing": {}
+}

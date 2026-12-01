@@ -1,0 +1,24 @@
+{
+  "name": "agent-office",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "server"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w server",
+    "install-hooks": "tsx scripts/install-hooks.ts",
+    "uninstall-hooks": "tsx scripts/uninstall-hooks.ts"
+  },
+  "devDependencies": {
+    "diff": "^8.0.2",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "esbuild@0.28.2": true
+  }
+}

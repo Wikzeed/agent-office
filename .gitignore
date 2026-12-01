@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/
+*.db
+*.db-*
+config.local.json
+.env
+*.bak-*
+.DS_Store
