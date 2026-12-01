@@ -1,6 +1,7 @@
 import { Router } from 'express';
-import { recordEvent, listSessions, type HookEvent } from './db.js';
+import { recordEvent, listSessions, type HookEvent, type SessionRow } from './db.js';
 import { broadcast, sseHandler } from './sse.js';
+import { toView } from './state.js';
 
 const EVENTS = new Set([
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
@@ -28,23 +29,27 @@ export function parseEvent(body: any): HookEvent | null {
 
 const time = (ts: number) => new Date(ts).toLocaleTimeString('es', { hour12: false });
 
-export function createRouter(hooks: { onEvent?: (e: HookEvent) => void } = {}) {
+export const publish = (s: SessionRow) => broadcast('session:update', toView(s));
+export const allViews = () => listSessions().map((s) => toView(s));
+
+export function createRouter(hooks: { onEvent?: (e: HookEvent, s: SessionRow) => void } = {}) {
   const r = Router();
 
   r.post('/events', (req, res) => {
     const e = parseEvent(req.body);
     if (!e) return res.status(400).json({ ok: false });
     const session = recordEvent(e);
+    const v = toView(session);
     console.log(
-      `[${time(e.ts)}] ${e.project.padEnd(20)} ${e.event.padEnd(17)} ${e.tool_name ?? ''}`.trimEnd(),
+      `[${time(e.ts)}] ${e.project.padEnd(20)} ${e.event.padEnd(17)} ${(e.tool_name ?? '').padEnd(14)} → ${v.state}`,
     );
-    broadcast('session:update', session);
-    hooks.onEvent?.(e);
+    broadcast('session:update', v);
+    hooks.onEvent?.(e, session);
     res.json({ ok: true });
   });
 
-  r.get('/api/sessions', (_req, res) => res.json(listSessions()));
-  r.get('/stream', (req, res) => sseHandler(req, res, listSessions));
+  r.get('/api/sessions', (_req, res) => res.json(allViews()));
+  r.get('/stream', (req, res) => sseHandler(req, res, allViews));
 
   return r;
 }

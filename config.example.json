@@ -2,5 +2,19 @@
   "port": 4317,
   "workingWindowSeconds": 30,
   "offlineAfterMinutes": 10,
-  "pricing": {}
+  "pricingNote": "USD por millón de tokens, tarifas de la API de Anthropic (referencia del 2026-11-03). cache_write_5m = 1,25x input y cache_write_1h = 2x input. Copia este archivo a config.local.json para cambiar valores. Se elige el modelo por el prefijo más largo que coincida; si ninguno coincide, se usa 'default'.",
+  "pricing": {
+    "default":           { "input": 4,    "output": 20,   "cache_read": 0.20,  "cache_write_5m": 5,     "cache_write_1h": 8 },
+    "claude-fable-5-2":  { "input": 8,    "output": 40,   "cache_read": 0.20,  "cache_write_5m": 10,    "cache_write_1h": 16 },
+    "claude-fable-5-1":  { "input": 10,   "output": 50,   "cache_read": 0.25,  "cache_write_5m": 12.5,  "cache_write_1h": 20 },
+    "claude-fable-5":    { "input": 10,   "output": 50,   "cache_read": 1,     "cache_write_5m": 12.5,  "cache_write_1h": 20 },
+    "claude-opus-5-5":   { "input": 4,    "output": 20,   "cache_read": 0.20,  "cache_write_5m": 5,     "cache_write_1h": 8 },
+    "claude-opus-5":     { "input": 5,    "output": 25,   "cache_read": 0.50,  "cache_write_5m": 6.25,  "cache_write_1h": 10 },
+    "claude-opus-4":     { "input": 5,    "output": 25,   "cache_read": 0.50,  "cache_write_5m": 6.25,  "cache_write_1h": 10 },
+    "claude-sonnet-5-5": { "input": 2,    "output": 10,   "cache_read": 0.10,  "cache_write_5m": 2.5,   "cache_write_1h": 4 },
+    "claude-sonnet-5":   { "input": 2,    "output": 10,   "cache_read": 0.20,  "cache_write_5m": 2.5,   "cache_write_1h": 4 },
+    "claude-sonnet-4-6": { "input": 3,    "output": 15,   "cache_read": 0.30,  "cache_write_5m": 3.75,  "cache_write_1h": 6 },
+    "claude-haiku-5-5":  { "input": 0.10, "output": 0.50, "cache_read": 0.01,  "cache_write_5m": 0.125, "cache_write_1h": 0.20 },
+    "claude-haiku-4-5":  { "input": 1,    "output": 5,    "cache_read": 0.10,  "cache_write_5m": 1.25,  "cache_write_1h": 2 }
+  }
 }

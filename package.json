@@ -9,7 +9,8 @@
   "scripts": {
     "dev:server": "npm run dev -w server",
     "install-hooks": "tsx scripts/install-hooks.ts",
-    "uninstall-hooks": "tsx scripts/uninstall-hooks.ts"
+    "uninstall-hooks": "tsx scripts/uninstall-hooks.ts",
+    "test": "npm test -w server"
   },
   "devDependencies": {
     "diff": "^8.0.2",

@@ -8,7 +8,8 @@ export interface Price {
   input: number; // USD por millón de tokens
   output: number;
   cache_read: number;
-  cache_write: number;
+  cache_write_5m: number;
+  cache_write_1h: number;
 }
 
 export interface Config {
@@ -33,3 +34,5 @@ export const config: Config = {
   ...local,
   pricing: { ...base.pricing, ...local.pricing },
 } as Config;
+
+if (process.env.AGENT_OFFICE_PORT) config.port = Number(process.env.AGENT_OFFICE_PORT);

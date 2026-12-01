@@ -1,12 +1,12 @@
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ROOT } from './config.js';
 
-const dataDir = join(ROOT, 'data');
-mkdirSync(dataDir, { recursive: true });
+const dbPath = process.env.AGENT_OFFICE_DB ?? join(ROOT, 'data', 'agent-office.db');
+mkdirSync(dirname(dbPath), { recursive: true });
 
-export const db = new Database(join(dataDir, 'agent-office.db'));
+export const db = new Database(dbPath);
 db.pragma('journal_mode = WAL');
 
 db.exec(`
@@ -18,6 +18,20 @@ CREATE TABLE IF NOT EXISTS events (
   tool_name   TEXT,
   ts          INTEGER NOT NULL
 );
+-- Una fila por mensaje del asistente (deduplicado por message.id). Solo números y el modelo.
+CREATE TABLE IF NOT EXISTS transcript_messages (
+  session_id      TEXT    NOT NULL,
+  message_id      TEXT    NOT NULL,
+  model           TEXT,
+  input_tokens    INTEGER NOT NULL,
+  output_tokens   INTEGER NOT NULL,
+  cache_read      INTEGER NOT NULL,
+  cache_write_5m  INTEGER NOT NULL,
+  cache_write_1h  INTEGER NOT NULL,
+  cost_usd        REAL    NOT NULL,
+  PRIMARY KEY (session_id, message_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, ts);
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -117,7 +131,8 @@ export const recordEvent = db.transaction((e: HookEvent): SessionRow => {
       last_tool = e.tool_name ?? last_tool;
       tool_in_progress = e.tool_name;
       break;
-    case 'PostToolUse':
+    case 'PostToolUse': // si corrió la herramienta, ya respondiste el permiso
+      waiting = 0;
       last_tool = e.tool_name ?? last_tool;
       tool_in_progress = null;
       break;
@@ -125,6 +140,7 @@ export const recordEvent = db.transaction((e: HookEvent): SessionRow => {
       waiting = 1;
       break;
     case 'Stop':
+      waiting = 0;
       tool_in_progress = null;
       break;
     case 'SessionEnd':
@@ -154,4 +170,58 @@ export function getSession(id: string): SessionRow | undefined {
 
 export function listSessions(): SessionRow[] {
   return db.prepare(`SELECT * FROM sessions ORDER BY last_event_at DESC`).all() as SessionRow[];
+}
+
+export interface MessageUsage {
+  message_id: string;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read: number;
+  cache_write_5m: number;
+  cache_write_1h: number;
+  cost_usd: number;
+}
+
+const upsertMessageStmt = db.prepare(
+  `INSERT OR REPLACE INTO transcript_messages
+     (session_id, message_id, model, input_tokens, output_tokens, cache_read, cache_write_5m, cache_write_1h, cost_usd)
+   VALUES (@session_id, @message_id, @model, @input_tokens, @output_tokens, @cache_read, @cache_write_5m, @cache_write_1h, @cost_usd)`,
+);
+
+const refreshTotalsStmt = db.prepare(
+  `UPDATE sessions SET
+     tokens_in   = COALESCE((SELECT SUM(input_tokens)   FROM transcript_messages WHERE session_id = @id), 0),
+     tokens_out  = COALESCE((SELECT SUM(output_tokens)  FROM transcript_messages WHERE session_id = @id), 0),
+     cache_read  = COALESCE((SELECT SUM(cache_read)     FROM transcript_messages WHERE session_id = @id), 0),
+     cache_write = COALESCE((SELECT SUM(cache_write_5m + cache_write_1h) FROM transcript_messages WHERE session_id = @id), 0),
+     cost_usd    = COALESCE((SELECT SUM(cost_usd)       FROM transcript_messages WHERE session_id = @id), 0),
+     model       = COALESCE(@model, model),
+     transcript_offset = @offset
+   WHERE session_id = @id`,
+);
+
+/** Guarda los mensajes leídos y recalcula los totales de la sesión, en una sola transacción. */
+export const saveUsage = db.transaction(
+  (sessionId: string, messages: MessageUsage[], offset: number, model: string | null) => {
+    for (const m of messages) upsertMessageStmt.run({ session_id: sessionId, ...m });
+    refreshTotalsStmt.run({ id: sessionId, model, offset });
+  },
+);
+
+/** Recalcula el costo de todos los mensajes (p. ej. si cambiaron los precios en la config). */
+export function repriceAll(costOf: (m: MessageUsage) => number) {
+  const rows = db.prepare(`SELECT * FROM transcript_messages`).all() as (MessageUsage & { session_id: string })[];
+  const upd = db.prepare(`UPDATE transcript_messages SET cost_usd = ? WHERE session_id = ? AND message_id = ?`);
+  const sessions = new Set<string>();
+  db.transaction(() => {
+    for (const r of rows) {
+      upd.run(costOf(r), r.session_id, r.message_id);
+      sessions.add(r.session_id);
+    }
+    for (const id of sessions) {
+      const s = getSession(id);
+      if (s) refreshTotalsStmt.run({ id, model: null, offset: s.transcript_offset });
+    }
+  })();
 }
