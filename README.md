@@ -137,3 +137,7 @@ npm test          # tests de la lógica de estados (node:test)
 - **"Tiempo activo" corto**: se mide desde el primer evento que recibió el servidor.
 - **Error al instalar `better-sqlite3`**: instala las Xcode Command Line Tools (`xcode-select --install`) y corre `npm rebuild better-sqlite3`.
 - **Volver atrás**: `npm run uninstall-hooks`, o restaura el backup `~/.claude/settings.json.bak-*`.
+
+## Licencia
+
+[MIT](LICENSE) © Wikzeed
