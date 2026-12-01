@@ -1,5 +1,7 @@
 import express from 'express';
-import { config } from './config.js';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT, config } from './config.js';
 import { listSessions, repriceAll } from './db.js';
 import { costOf } from './pricing.js';
 import { allViews, createRouter, publish } from './routes.js';
@@ -28,6 +30,10 @@ app.use(
     },
   }),
 );
+
+// Frontend compilado (npm run build). En desarrollo lo sirve Vite con proxy.
+const dist = join(ROOT, 'web', 'dist');
+if (existsSync(dist)) app.use(express.static(dist));
 
 // Los estados también cambian por el paso del tiempo (Working → Idle → Offline).
 const lastState = new Map<string, State>();
