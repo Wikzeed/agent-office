@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { recordEvent, listSessions, type HookEvent, type SessionRow } from './db.js';
+import { recordEvent, listSessions, removeProject, type HookEvent, type SessionRow } from './db.js';
 import { broadcast, sseHandler } from './sse.js';
 import { toView } from './state.js';
 
@@ -32,13 +32,20 @@ const time = (ts: number) => new Date(ts).toLocaleTimeString('es', { hour12: fal
 export const publish = (s: SessionRow) => broadcast('session:update', toView(s));
 export const allViews = () => listSessions().map((s) => toView(s));
 
-export function createRouter(hooks: { onEvent?: (e: HookEvent, s: SessionRow) => void } = {}) {
+export function createRouter(
+  hooks: { onEvent?: (e: HookEvent, s: SessionRow) => void; onRemove?: (ids: string[]) => void } = {},
+) {
   const r = Router();
 
   r.post('/events', (req, res) => {
     const e = parseEvent(req.body);
     if (!e) return res.status(400).json({ ok: false });
     const session = recordEvent(e);
+    if (!session) {
+      // sesión quitada de la oficina: respondemos ok para que el hook no note nada
+      console.log(`[${time(e.ts)}] ${e.project.padEnd(20)} ${e.event.padEnd(17)} (ignorado: quitado de la oficina)`);
+      return res.json({ ok: true });
+    }
     const v = toView(session);
     console.log(
       `[${time(e.ts)}] ${e.project.padEnd(20)} ${e.event.padEnd(17)} ${(e.tool_name ?? '').padEnd(14)} → ${v.state}`,
@@ -49,6 +56,16 @@ export function createRouter(hooks: { onEvent?: (e: HookEvent, s: SessionRow) =>
   });
 
   r.get('/api/sessions', (_req, res) => res.json(allViews()));
+
+  r.delete('/api/projects/:name', (req, res) => {
+    const name = req.params.name;
+    const ids = removeProject(name);
+    if (ids.length === 0) return res.status(404).json({ ok: false });
+    console.log(`  · ${name}: quitado de la oficina (${ids.length} sesión/es)`);
+    broadcast('project:removed', { project: name });
+    hooks.onRemove?.(ids);
+    res.json({ ok: true, removed: ids.length });
+  });
   r.get('/stream', (req, res) => sseHandler(req, res, allViews));
 
   return r;

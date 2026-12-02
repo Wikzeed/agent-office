@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS transcript_messages (
   PRIMARY KEY (session_id, message_id)
 );
 
+-- Sesiones quitadas de la oficina: sus eventos se ignoran hasta un nuevo SessionStart.
+CREATE TABLE IF NOT EXISTS removed_sessions (
+  session_id  TEXT PRIMARY KEY,
+  removed_at  INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, ts);
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -110,8 +116,18 @@ const updateSessionStmt = db.prepare(
    WHERE session_id = @session_id`,
 );
 
-/** Registra el evento y actualiza la fila de la sesión. Devuelve la sesión actualizada. */
-export const recordEvent = db.transaction((e: HookEvent): SessionRow => {
+const isRemovedStmt = db.prepare(`SELECT 1 FROM removed_sessions WHERE session_id = ?`);
+const unremoveStmt = db.prepare(`DELETE FROM removed_sessions WHERE session_id = ?`);
+
+/**
+ * Registra el evento y actualiza la fila de la sesión. Devuelve la sesión actualizada,
+ * o null si la sesión fue quitada de la oficina (solo un SessionStart la trae de vuelta).
+ */
+export const recordEvent = db.transaction((e: HookEvent): SessionRow | null => {
+  if (isRemovedStmt.get(e.session_id)) {
+    if (e.event !== 'SessionStart') return null;
+    unremoveStmt.run(e.session_id);
+  }
   insertEventStmt.run(e);
   ensureSessionStmt.run(e);
   const s = getSessionStmt.get(e.session_id) as SessionRow;
@@ -225,3 +241,19 @@ export function repriceAll(costOf: (m: MessageUsage) => number) {
     }
   })();
 }
+
+/** Quita un proyecto: borra sus sesiones, eventos y tokens, y marca las sesiones como quitadas. */
+export const removeProject = db.transaction((project: string): string[] => {
+  const ids = db.prepare(`SELECT session_id FROM sessions WHERE project = ?`).pluck().all(project) as string[];
+  const mark = db.prepare(`INSERT OR REPLACE INTO removed_sessions (session_id, removed_at) VALUES (?, ?)`);
+  const delEvents = db.prepare(`DELETE FROM events WHERE session_id = ?`);
+  const delMessages = db.prepare(`DELETE FROM transcript_messages WHERE session_id = ?`);
+  const now = Date.now();
+  for (const id of ids) {
+    mark.run(id, now);
+    delEvents.run(id);
+    delMessages.run(id);
+  }
+  db.prepare(`DELETE FROM sessions WHERE project = ?`).run(project);
+  return ids;
+});

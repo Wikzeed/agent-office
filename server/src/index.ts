@@ -20,14 +20,21 @@ for (const s of listSessions()) {
   } catch {}
 }
 
+const lastState = new Map<string, State>();
+
 const app = express();
 app.disable('x-powered-by');
+
+// Solo atendemos pedidos dirigidos a localhost: bloquea ataques de DNS rebinding desde páginas web.
+const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
+app.use((req, res, next) => (LOCAL_HOST.test(req.headers.host ?? '') ? next() : res.status(403).end()));
 app.use(express.json({ limit: '16kb' }));
 app.use(
   createRouter({
     onEvent: (e) => {
       if (TOKEN_EVENTS.has(e.event)) scheduleUsageRead(e.session_id, publish);
     },
+    onRemove: (ids) => ids.forEach((id) => lastState.delete(id)),
   }),
 );
 
@@ -36,7 +43,6 @@ const dist = join(ROOT, 'web', 'dist');
 if (existsSync(dist)) app.use(express.static(dist));
 
 // Los estados también cambian por el paso del tiempo (Working → Idle → Offline).
-const lastState = new Map<string, State>();
 setInterval(() => {
   const now = Date.now();
   for (const s of listSessions()) {

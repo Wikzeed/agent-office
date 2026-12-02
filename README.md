@@ -53,6 +53,7 @@ Para contar tokens, el servidor lee el transcript (`transcript_path`) y de cada 
 - Solo lee archivos `.jsonl` dentro de `~/.claude/projects`; cualquier otra ruta se ignora.
 - El servidor y Vite escuchan **solo en `127.0.0.1`**: no son accesibles desde tu red.
 - La API no expone rutas locales.
+- El servidor rechaza (403) cualquier pedido cuyo `Host` no sea `127.0.0.1` o `localhost`. Así una página web maliciosa no puede usar DNS rebinding para leer ni borrar datos.
 
 ## Requisitos
 
@@ -82,7 +83,9 @@ npm start                  # compila el frontend y lo sirve desde http://127.0.0
 - **Clic** en un escritorio (o en un personaje del lounge): abre un panel con la última herramienta, el tiempo activo, los tokens, el costo y las sesiones del proyecto. Se cierra con `Esc`.
 - **Ctrl + scroll** (o pellizco en el trackpad): zoom alrededor del cursor. **Arrastrar** el fondo desplaza la vista. **Ajustar vista** vuelve a encuadrar.
 - La URL guarda el proyecto seleccionado (`#p=mi-proyecto`), así que puedes enlazarlo.
-- Los proyectos offline desde hace más de 24 h se ocultan. Hay una casilla abajo para mostrarlos.
+- **Ocultar offline** (interruptor arriba a la derecha): esconde de la oficina las sesiones offline. El contador Offline sigue mostrando la cifra real. La preferencia se guarda en `localStorage`.
+- Aunque el interruptor esté apagado, los proyectos offline desde hace más de 24 h se ocultan; hay una casilla abajo para mostrarlos.
+- **Quitar de la oficina** (abajo en el panel, pide confirmación): borra de la base de datos las sesiones, los eventos y el historial de tokens de ese proyecto. Los eventos que sigan llegando de esas sesiones se ignoran. El proyecto vuelve a aparecer cuando abres una sesión nueva de Claude Code en esa carpeta, o si retomas una de las quitadas.
 
 ## Hooks
 
@@ -126,7 +129,7 @@ Variables de entorno útiles: `AGENT_OFFICE_PORT` y `AGENT_OFFICE_DB` (para corr
 ## Tests
 
 ```bash
-npm test          # tests de la lógica de estados (node:test)
+npm test          # tests de estados y de "quitar de la oficina" (node:test)
 ```
 
 ## Solución de problemas

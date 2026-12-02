@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { fmtAgo, fmtDuration, fmtFull, fmtTokens, fmtUsd } from './format';
-import { useNow } from './useSessions';
+import { removeProject, useNow } from './useSessions';
 import { COST_NOTE, STATE_META, type Project, type Session } from './types';
 
 function Chip({ s }: { s: Session['state'] }) {
@@ -24,13 +24,39 @@ function Tokens({ s }: { s: Pick<Session, 'tokens_in' | 'tokens_out' | 'cache_re
   );
 }
 
-export function DetailPanel({ project, onClose }: { project: Project; onClose: () => void }) {
+export function DetailPanel({ project, onClose, onRemoved }: { project: Project; onClose: () => void; onRemoved: () => void }) {
   const now = useNow(1000);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // al cambiar de proyecto, se cancela cualquier confirmación pendiente
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    setConfirming(false);
+    setError(null);
+  }, [project.name]);
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await removeProject(project.name);
+      onRemoved();
+    } catch (e) {
+      setError(`No se pudo quitar: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const active_ = project.sessions.filter((s) => s.state === 'working' || s.state === 'waiting').length;
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (confirming) setConfirming(false); // Esc primero cancela la confirmación
+      else onClose();
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  }, [onClose, confirming]);
 
   const sum = (k: 'tokens_in' | 'tokens_out' | 'cache_read' | 'cache_write') =>
     project.sessions.reduce((a, s) => a + s[k], 0);
@@ -93,6 +119,32 @@ export function DetailPanel({ project, onClose }: { project: Project; onClose: (
           </ul>
         </section>
       )}
+
+      <section className="danger">
+        {!confirming ? (
+          <button className="btn-danger-outline" onClick={() => setConfirming(true)}>
+            Quitar de la oficina
+          </button>
+        ) : (
+          <div className="confirm" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+            <p id="confirm-title"><strong>¿Quitar “{project.name}” de la oficina?</strong></p>
+            <p id="confirm-desc">
+              {project.sessions.length === 1 ? 'Se borra su sesión' : `Se borran sus ${project.sessions.length} sesiones`}, los
+              eventos y el historial de tokens de la base de datos.
+              {active_ === 1 && ' Hay una sesión activa: dejará de mostrarse.'}
+              {active_ > 1 && ` Hay ${active_} sesiones activas: dejarán de mostrarse.`} Volverá a aparecer si abres una
+              sesión nueva de Claude Code en esa carpeta.
+            </p>
+            <div className="confirm-actions">
+              <button onClick={() => setConfirming(false)} disabled={busy} autoFocus>Cancelar</button>
+              <button className="btn-danger" onClick={remove} disabled={busy}>
+                {busy ? 'Quitando…' : 'Quitar'}
+              </button>
+            </div>
+          </div>
+        )}
+        {error && <p className="error" role="alert">{error}</p>}
+      </section>
     </aside>
   );
 }
