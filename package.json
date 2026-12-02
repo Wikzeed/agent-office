@@ -14,7 +14,13 @@
     "start": "npm run build && npm start -w server",
     "test": "npm test -w server",
     "install-hooks": "tsx scripts/install-hooks.ts",
-    "uninstall-hooks": "tsx scripts/uninstall-hooks.ts"
+    "uninstall-hooks": "tsx scripts/uninstall-hooks.ts",
+    "service:install": "tsx scripts/service.ts install",
+    "service:uninstall": "tsx scripts/service.ts uninstall",
+    "service:restart": "tsx scripts/service.ts restart",
+    "service:status": "tsx scripts/service.ts status",
+    "service:logs": "tsx scripts/service.ts logs",
+    "service:plist": "tsx scripts/service.ts plist"
   },
   "devDependencies": {
     "diff": "^8.0.2",

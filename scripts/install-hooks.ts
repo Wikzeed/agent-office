@@ -1,6 +1,5 @@
-import { existsSync } from 'node:fs';
 import {
-  EVENTS, HOOK_SCRIPT, TOOL_EVENTS, applyChange, isOurs, readSettings, serialize,
+  EVENTS, HOOK_SCRIPT, TOOL_EVENTS, applyChange, isOurs, readSettings, serialize, stableNode,
   type HookGroup,
 } from './hooks-common.js';
 
@@ -9,13 +8,6 @@ const next = structuredClone(data);
 next.hooks ??= {};
 
 // Ruta absoluta al node actual: los hooks no siempre heredan el PATH de tu shell (nvm, fnm, etc.).
-// Si node viene de Homebrew, usamos el symlink estable (…/bin/node) en vez de la ruta
-// versionada del Cellar, que se rompe con cada `brew upgrade node`.
-function stableNode(): string {
-  const exec = process.execPath;
-  const linked = exec.replace(/\/Cellar\/node(@\d+)?\/[^/]+\/bin\/node$/, '/bin/node');
-  return linked !== exec && existsSync(linked) ? linked : exec;
-}
 const command = `"${stableNode()}" "${HOOK_SCRIPT}"`;
 
 for (const event of EVENTS) {

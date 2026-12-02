@@ -18,6 +18,16 @@ export interface HookCommand { type: string; command?: string; timeout?: number;
 export interface HookGroup { matcher?: string; hooks: HookCommand[]; [k: string]: unknown }
 export type Settings = { hooks?: Record<string, HookGroup[]>; [k: string]: unknown };
 
+/**
+ * Ruta absoluta a node. Si viene de Homebrew, usa el symlink estable (…/bin/node) en vez de la
+ * ruta versionada del Cellar, que se rompe con cada `brew upgrade node`.
+ */
+export function stableNode(): string {
+  const exec = process.execPath;
+  const linked = exec.replace(/\/Cellar\/node(@\d+)?\/[^/]+\/bin\/node$/, '/bin/node');
+  return linked !== exec && existsSync(linked) ? linked : exec;
+}
+
 export const isOurs = (h: HookCommand) => typeof h.command === 'string' && h.command.includes(MARKER);
 
 export function readSettings(): { text: string; data: Settings } {

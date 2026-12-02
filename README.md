@@ -79,6 +79,24 @@ npm start                  # compila el frontend y lo sirve desde http://127.0.0
                            # (el servidor se reinicia solo si cambia su código)
 ```
 
+### Como servicio de macOS (sin terminal abierta)
+
+En vez de dejar `npm start` corriendo en una terminal, puedes instalarlo como servicio (LaunchAgent). Arranca solo al iniciar sesión, se reinicia si se cae y no ocupa ninguna terminal:
+
+```bash
+npm run service:install     # muestra el plist, pide confirmación, compila y arranca
+npm run service:status      # estado de launchd y del servidor
+npm run service:logs        # sigue el log (~/Library/Logs/agent-office/server.log)
+npm run service:restart     # recompila y reinicia: úsalo después de un git pull
+npm run service:uninstall   # lo detiene y borra el plist (los logs se conservan)
+npm run service:plist       # muestra el plist sin instalar nada
+```
+
+- El plist queda en `~/Library/LaunchAgents/local.agent-office.server.plist`.
+- Si el puerto ya está ocupado (por ejemplo, por un `npm start` en otra terminal), el instalador se detiene: primero cierra ese servidor con `Ctrl+C`.
+- El servicio no recarga el código solo: después de actualizar el repo, corre `npm run service:restart`.
+- Si cambias de versión de Node con nvm, fnm u otro gestor, reinstala el servicio, porque usa la ruta absoluta de `node`.
+
 ### Uso
 
 - **Clic** en un escritorio (o en un personaje del lounge): abre un panel con la última herramienta, el tiempo activo, los tokens, el costo y las sesiones del proyecto. Se cierra con `Esc`.
@@ -164,6 +182,7 @@ npm test          # estados, "quitar de la oficina" y seguridad de "abrir termin
 - **"Abrir terminal" no hace nada o da error**: revisa el permiso de Automatización (node → Terminal). Si el botón dice "Sin carpeta", esa sesión es anterior a esta versión y su transcript no tenía el `cwd`.
 - **"El servidor se reinició: recarga la página"**: el token cambia en cada arranque; recarga (la franja amarilla trae un botón).
 - **"El servidor está desactualizado"**: la página es más nueva que el servidor que está corriendo. Reinícialo (`Ctrl+C` y `npm start`) y recarga.
+- **El servicio no arranca**: mira `npm run service:status` y `npm run service:logs`. Si `launchd` lo muestra reiniciándose una y otra vez, lo más común es que el puerto esté ocupado.
 - **Volver atrás**: `npm run uninstall-hooks`, o restaura el backup `~/.claude/settings.json.bak-*`.
 
 ## Licencia
