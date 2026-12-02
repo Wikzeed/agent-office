@@ -12,15 +12,16 @@ export function computeState(s: SessionRow, now = Date.now()): State {
   return 'idle';
 }
 
-export type SessionView = Omit<SessionRow, 'transcript_path' | 'transcript_offset'> & {
+export type SessionView = Omit<SessionRow, 'transcript_path' | 'transcript_offset' | 'cwd'> & {
   state: State;
   active_ms: number;
+  has_cwd: boolean; // si se puede abrir una terminal; la ruta nunca sale del servidor
 };
 
 /** Lo que se expone a la API/SSE: sin rutas locales ni detalles internos. */
 export function toView(s: SessionRow, now = Date.now()): SessionView {
-  const { transcript_path: _p, transcript_offset: _o, ...rest } = s;
+  const { transcript_path: _p, transcript_offset: _o, cwd, ...rest } = s;
   const state = computeState(s, now);
   const end = s.ended_at ?? (state === 'offline' ? s.last_event_at : now);
-  return { ...rest, state, active_ms: Math.max(0, end - s.started_at) };
+  return { ...rest, state, active_ms: Math.max(0, end - s.started_at), has_cwd: !!cwd };
 }

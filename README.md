@@ -43,7 +43,7 @@ El hook arma una **lista blanca** antes de enviar nada. Solo salen del proceso e
 | Se guarda | No se guarda nunca |
 |---|---|
 | `session_id` | Prompts |
-| Nombre de la carpeta del proyecto (no la ruta completa) | Contenido de archivos |
+| Carpeta del proyecto (`cwd`), **solo en la base local** | Contenido de archivos |
 | Evento (`PreToolUse`, `Stop`, …) | Entradas y salidas de herramientas |
 | Nombre de la herramienta (`Bash`, `Edit`, …) | Mensajes y notificaciones |
 | Timestamp | Respuestas del modelo |
@@ -52,7 +52,7 @@ Para contar tokens, el servidor lee el transcript (`transcript_path`) y de cada 
 
 - Solo lee archivos `.jsonl` dentro de `~/.claude/projects`; cualquier otra ruta se ignora.
 - El servidor y Vite escuchan **solo en `127.0.0.1`**: no son accesibles desde tu red.
-- La API no expone rutas locales.
+- La ruta completa (`cwd`) se guarda **solo** en `data/agent-office.db`, que está en `.gitignore`, para poder abrir una terminal en esa carpeta. La API, el SSE y la página nunca la reciben: solo un `id` opaco y el nombre de la carpeta.
 - El servidor rechaza (403) cualquier pedido cuyo `Host` no sea `127.0.0.1` o `localhost`. Así una página web maliciosa no puede usar DNS rebinding para leer ni borrar datos.
 
 ## Requisitos
@@ -76,6 +76,7 @@ Para usarlo sin Vite, en un solo puerto:
 
 ```bash
 npm start                  # compila el frontend y lo sirve desde http://127.0.0.1:4317
+                           # (el servidor se reinicia solo si cambia su código)
 ```
 
 ### Uso
@@ -86,6 +87,27 @@ npm start                  # compila el frontend y lo sirve desde http://127.0.0
 - **Ocultar offline** (interruptor arriba a la derecha): esconde de la oficina las sesiones offline. El contador Offline sigue mostrando la cifra real. La preferencia se guarda en `localStorage`.
 - Aunque el interruptor esté apagado, los proyectos offline desde hace más de 24 h se ocultan; hay una casilla abajo para mostrarlos.
 - **Quitar de la oficina** (abajo en el panel, pide confirmación): borra de la base de datos las sesiones, los eventos y el historial de tokens de ese proyecto. Los eventos que sigan llegando de esas sesiones se ignoran. El proyecto vuelve a aparecer cuando abres una sesión nueva de Claude Code en esa carpeta, o si retomas una de las quitadas.
+
+## Abrir terminal y nuevo agente (macOS)
+
+- **Abrir terminal** (en el panel): abre una ventana de Terminal en la carpeta del proyecto y ejecuta `claude --resume <session_id>`. Solo se habilita para sesiones **offline**: si la sesión sigue abierta en otra terminal, retomarla la duplicaría, y el botón dice "Ya está abierta". Las sesiones anteriores a esta versión recuperan su carpeta desde el transcript al arrancar el servidor.
+- **+ Nuevo agente** (barra superior): elige un proyecto de la lista y abre `claude` en esa carpeta. Si dos carpetas se llaman igual, la lista muestra entre paréntesis el nombre de la carpeta padre.
+- La primera vez, macOS te pide permiso para que **node** controle **Terminal** (Ajustes del Sistema → Privacidad y seguridad → Automatización).
+
+### Cómo está protegido
+
+| Defensa | Contra qué |
+|---|---|
+| Los endpoints reciben **solo un id** (`sessionId` UUID o `projectId` opaco); la carpeta sale de la base. Cualquier `cwd`, `command` u otro campo del body se ignora. | Que una petición elija qué ruta o comando se ejecuta. |
+| `execFile('osascript', …)` con **argumentos separados**, sin shell. La carpeta y el id llegan al AppleScript como `argv` y se escapan con `quoted form of`. | Inyección de comandos (probado con una carpeta llamada `a b'"; $(touch PWNED) ;#`). |
+| Antes de ejecutar: `realpath` y verificación de que **la carpeta exista** y sea un directorio. | Carpetas borradas o rutas inválidas (responde 410). |
+| `Host` de loopback, `Origin` obligatorio y permitido, `Sec-Fetch-Site: same-origin`. | DNS rebinding y CSRF. |
+| Solo `Content-Type: application/json`. | CSRF con `<form>` (`text/plain`, `urlencoded`), que no puede enviar JSON sin preflight. |
+| **Token secreto por arranque** en el header `X-Agent-Office-Token`. No hay ningún endpoint que lo entregue: el servidor lo inyecta en el `index.html` que sirve. En desarrollo, Vite lo lee de `data/.runtime-token` (permisos 0600). | Cualquier página que no sea la nuestra. |
+
+"Quitar de la oficina" usa las mismas protecciones. Si reinicias el servidor, la página te pide recargar, porque el token cambió.
+
+En desarrollo, arranca el servidor **antes** de abrir la página: Vite inyecta el token que encuentra en ese momento.
 
 ## Hooks
 
@@ -129,7 +151,7 @@ Variables de entorno útiles: `AGENT_OFFICE_PORT` y `AGENT_OFFICE_DB` (para corr
 ## Tests
 
 ```bash
-npm test          # tests de estados y de "quitar de la oficina" (node:test)
+npm test          # estados, "quitar de la oficina" y seguridad de "abrir terminal" (node:test)
 ```
 
 ## Solución de problemas
@@ -139,6 +161,9 @@ npm test          # tests de estados y de "quitar de la oficina" (node:test)
 - **Tokens en 0**: el transcript se lee después de `Stop`, `PostToolUse`, `SessionStart` y `SessionEnd`, con 2 s de debounce. Los subagentes escriben en otros transcripts que no se cuentan.
 - **"Tiempo activo" corto**: se mide desde el primer evento que recibió el servidor.
 - **Error al instalar `better-sqlite3`**: instala las Xcode Command Line Tools (`xcode-select --install`) y corre `npm rebuild better-sqlite3`.
+- **"Abrir terminal" no hace nada o da error**: revisa el permiso de Automatización (node → Terminal). Si el botón dice "Sin carpeta", esa sesión es anterior a esta versión y su transcript no tenía el `cwd`.
+- **"El servidor se reinició: recarga la página"**: el token cambia en cada arranque; recarga (la franja amarilla trae un botón).
+- **"El servidor está desactualizado"**: la página es más nueva que el servidor que está corriendo. Reinícialo (`Ctrl+C` y `npm start`) y recarga.
 - **Volver atrás**: `npm run uninstall-hooks`, o restaura el backup `~/.claude/settings.json.bak-*`.
 
 ## Licencia

@@ -1,14 +1,27 @@
 import { useEffect, useState } from 'react';
+import { EXPECTED_API, health } from './api';
 import type { Session } from './types';
 
 /** Sesiones en vivo vía SSE. EventSource reconecta solo y el servidor reenvía el snapshot. */
 export function useSessions() {
   const [sessions, setSessions] = useState<Map<string, Session>>(new Map());
   const [connected, setConnected] = useState(false);
+  // Aviso cuando el servidor se reinició (token nuevo) o es de una versión anterior.
+  const [notice, setNotice] = useState<'restarted' | 'outdated' | null>(null);
 
   useEffect(() => {
+    let boot: string | null = null;
+    const check = async () => {
+      const h = await health();
+      if (!h || h.api < EXPECTED_API) return setNotice('outdated');
+      if (boot && h.boot !== boot) setNotice('restarted');
+      boot ??= h.boot;
+    };
     const es = new EventSource('/stream');
-    es.onopen = () => setConnected(true);
+    es.onopen = () => {
+      setConnected(true);
+      void check(); // al conectar y en cada reconexión
+    };
     es.onerror = () => setConnected(false);
     es.addEventListener('snapshot', (e) => {
       const list: Session[] = JSON.parse((e as MessageEvent).data);
@@ -25,7 +38,7 @@ export function useSessions() {
     return () => es.close();
   }, []);
 
-  return { sessions: [...sessions.values()], connected };
+  return { sessions: [...sessions.values()], connected, notice };
 }
 
 /** Reloj que se actualiza cada `ms` para tiempos en vivo. */
@@ -54,10 +67,4 @@ export function usePersistentBool(key: string, initial: boolean) {
     } catch {}
   }, [key, value]);
   return [value, setValue] as const;
-}
-
-/** Quita un proyecto de la oficina (borra sus sesiones del servidor). */
-export async function removeProject(name: string): Promise<void> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(name)}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error(`El servidor respondió ${res.status}`);
 }

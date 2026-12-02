@@ -1,4 +1,5 @@
 import { fmtUsd } from './format';
+import { NewAgent } from './NewAgent';
 import { COST_NOTE, STATE_META, STATE_ORDER, type Session } from './types';
 
 interface Props {
@@ -39,6 +40,7 @@ export function Counters({ sessions, connected, hideOffline, onHideOffline }: Pr
           <div className="tile-note">No se cobra en el plan Pro</div>
         </div>
       </div>
+      <NewAgent />
       <label className="switch">
         <input
           type="checkbox"

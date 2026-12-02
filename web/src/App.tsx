@@ -6,7 +6,7 @@ import { groupProjects } from './projects';
 import { useNow, usePersistentBool, useSessions } from './useSessions';
 
 export function App() {
-  const { sessions, connected } = useSessions();
+  const { sessions, connected, notice } = useSessions();
   const now = useNow(60_000); // solo para el filtro de 24 h
   const [showAll, setShowAll] = useState(false);
   const [hideOffline, setHideOffline] = usePersistentBool('agentOffice.hideOffline', false);
@@ -34,6 +34,14 @@ export function App() {
 
   return (
     <div className="app">
+      {notice && (
+        <div className="banner" role="alert">
+          {notice === 'outdated'
+            ? 'El servidor está desactualizado: reinícialo (Ctrl+C y npm start) y recarga la página.'
+            : 'El servidor se reinició. Recarga la página para seguir usando los botones.'}
+          {notice === 'restarted' && <button onClick={() => location.reload()}>Recargar</button>}
+        </div>
+      )}
       <Counters sessions={counted} connected={connected} hideOffline={hideOffline} onHideOffline={setHideOffline} />
       <main className={current ? 'with-panel' : ''}>
         <Office projects={projects} selected={selected} onSelect={setSelected} />

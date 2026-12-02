@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fmtAgo, fmtDuration, fmtFull, fmtTokens, fmtUsd } from './format';
-import { removeProject, useNow } from './useSessions';
+import { removeProject, resumeSession } from './api';
+import { useNow } from './useSessions';
 import { COST_NOTE, STATE_META, type Project, type Session } from './types';
 
 function Chip({ s }: { s: Session['state'] }) {
@@ -24,15 +25,45 @@ function Tokens({ s }: { s: Pick<Session, 'tokens_in' | 'tokens_out' | 'cache_re
   );
 }
 
+/** "Abrir terminal" para una sesión: solo offline (si está abierta, retomarla la duplicaría). */
+function ResumeButton({ s, primary, onResult }: { s: Session; primary?: boolean; onResult: (ok: boolean, text: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  if (s.state !== 'offline') {
+    return <button className={primary ? 'btn-primary' : 'btn-small'} disabled title="La sesión sigue abierta en una terminal">Ya está abierta</button>;
+  }
+  if (!s.has_cwd) {
+    return <button className={primary ? 'btn-primary' : 'btn-small'} disabled title="No hay carpeta registrada para esta sesión">Sin carpeta</button>;
+  }
+  const go = async () => {
+    setBusy(true);
+    try {
+      await resumeSession(s.session_id);
+      onResult(true, `Terminal abierta: retomando ${s.session_id.slice(0, 8)}.`);
+    } catch (e) {
+      onResult(false, (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button className={primary ? 'btn-primary' : 'btn-small'} onClick={go} disabled={busy} title={`claude --resume ${s.session_id}`}>
+      {busy ? 'Abriendo…' : 'Abrir terminal'}
+    </button>
+  );
+}
+
 export function DetailPanel({ project, onClose, onRemoved }: { project: Project; onClose: () => void; onRemoved: () => void }) {
   const now = useNow(1000);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [launchMsg, setLaunchMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const onResult = (ok: boolean, text: string) => setLaunchMsg({ ok, text });
   // al cambiar de proyecto, se cancela cualquier confirmación pendiente
   useEffect(() => {
     setConfirming(false);
     setError(null);
+    setLaunchMsg(null);
   }, [project.name]);
 
   const remove = async () => {
@@ -62,6 +93,9 @@ export function DetailPanel({ project, onClose, onRemoved }: { project: Project;
     project.sessions.reduce((a, s) => a + s[k], 0);
   const totals = { tokens_in: sum('tokens_in'), tokens_out: sum('tokens_out'), cache_read: sum('cache_read'), cache_write: sum('cache_write') };
   const latest = project.sessions.reduce((a, s) => (s.last_event_at > a.last_event_at ? s : a));
+  // sesión a retomar con el botón principal: la offline más reciente; si no hay, la más reciente
+  const offline = project.sessions.filter((x) => x.state === 'offline').sort((a, b) => b.last_event_at - a.last_event_at);
+  const resumeTarget = offline.find((x) => x.has_cwd) ?? offline[0] ?? latest;
   const active = (s: Session) => (s.ended_at ?? (s.state === 'offline' ? s.last_event_at : now)) - s.started_at;
 
   return (
@@ -73,6 +107,14 @@ export function DetailPanel({ project, onClose, onRemoved }: { project: Project;
         </div>
         <button className="close" onClick={onClose} aria-label="Cerrar">✕</button>
       </div>
+
+      <div className="panel-actions">
+        <ResumeButton s={resumeTarget} primary onResult={onResult} />
+        {resumeTarget.state !== 'offline' && (
+          <span className="muted">Para trabajar en paralelo usa “+ Nuevo agente”.</span>
+        )}
+      </div>
+      {launchMsg && <p className={launchMsg.ok ? 'ok' : 'error'} role="status">{launchMsg.text}</p>}
 
       <section>
         <dl className="facts">
@@ -104,6 +146,8 @@ export function DetailPanel({ project, onClose, onRemoved }: { project: Project;
                   <Chip s={s.state} />
                   <code title={s.session_id}>{s.session_id.slice(0, 8)}</code>
                   <span className="muted">{s.model ?? ''}</span>
+                  <span className="spacer" />
+                  <ResumeButton s={s} onResult={onResult} />
                 </div>
                 <div className="session-meta">
                   <span>{s.tool_in_progress ? `${s.tool_in_progress} (en curso)` : s.last_tool ?? 'sin herramientas'}</span>

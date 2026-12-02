@@ -1,46 +1,48 @@
-import express from 'express';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { ROOT, config } from './config.js';
-import { listSessions, repriceAll } from './db.js';
+import { chmodSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createApp } from './app.js';
+import { config } from './config.js';
+import { dbPath, listSessions, rebuildProjectDirs, repriceAll } from './db.js';
+import { execRunner } from './launcher.js';
 import { costOf } from './pricing.js';
-import { allViews, createRouter, publish } from './routes.js';
+import { allViews, publish } from './routes.js';
+import { allowedOrigins, newToken } from './security.js';
 import { broadcast } from './sse.js';
 import { computeState, type State } from './state.js';
-import { readUsage, scheduleUsageRead } from './transcript.js';
+import { backfillCwd, readUsage, scheduleUsageRead } from './transcript.js';
 
 const HOST = '127.0.0.1';
+const DEV_PORT = Number(process.env.AGENT_OFFICE_DEV_PORT ?? 5173);
 const TOKEN_EVENTS = new Set(['Stop', 'PostToolUse', 'SessionEnd', 'SessionStart']);
 
-// Al arrancar: aplicar los precios actuales de la config y ponerse al día con los transcripts.
+// Al arrancar: precios actuales, tokens y carpetas de sesiones antiguas.
 repriceAll(costOf);
+let backfilled = 0;
 for (const s of listSessions()) {
   try {
     readUsage(s);
+    if (backfillCwd(s)) backfilled++;
   } catch {}
 }
+rebuildProjectDirs();
+
+// Token secreto por arranque. En desarrollo, Vite lo lee de este archivo (0600, en data/, ignorado por git).
+const token = newToken();
+const tokenFile = join(dirname(dbPath), '.runtime-token');
+writeFileSync(tokenFile, token, { mode: 0o600 });
+chmodSync(tokenFile, 0o600);
 
 const lastState = new Map<string, State>();
 
-const app = express();
-app.disable('x-powered-by');
-
-// Solo atendemos pedidos dirigidos a localhost: bloquea ataques de DNS rebinding desde páginas web.
-const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
-app.use((req, res, next) => (LOCAL_HOST.test(req.headers.host ?? '') ? next() : res.status(403).end()));
-app.use(express.json({ limit: '16kb' }));
-app.use(
-  createRouter({
-    onEvent: (e) => {
-      if (TOKEN_EVENTS.has(e.event)) scheduleUsageRead(e.session_id, publish);
-    },
-    onRemove: (ids) => ids.forEach((id) => lastState.delete(id)),
-  }),
-);
-
-// Frontend compilado (npm run build). En desarrollo lo sirve Vite con proxy.
-const dist = join(ROOT, 'web', 'dist');
-if (existsSync(dist)) app.use(express.static(dist));
+const app = createApp({
+  token,
+  origins: allowedOrigins(config.port, DEV_PORT),
+  runner: execRunner,
+  onEvent: (e) => {
+    if (TOKEN_EVENTS.has(e.event)) scheduleUsageRead(e.session_id, publish);
+  },
+  onRemove: (ids) => ids.forEach((id) => lastState.delete(id)),
+});
 
 // Los estados también cambian por el paso del tiempo (Working → Idle → Offline).
 setInterval(() => {
@@ -60,4 +62,5 @@ setInterval(() => {
 app.listen(config.port, HOST, () => {
   const counts = allViews().reduce<Record<string, number>>((a, v) => ((a[v.state] = (a[v.state] ?? 0) + 1), a), {});
   console.log(`Agent Office escuchando en http://${HOST}:${config.port}`, counts);
+  if (backfilled) console.log(`  · carpeta recuperada del transcript para ${backfilled} sesión/es antiguas`);
 });

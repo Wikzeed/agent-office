@@ -18,6 +18,7 @@ export interface Session {
   cost_usd: number;
   state: State;
   active_ms: number;
+  has_cwd: boolean;
 }
 
 export interface Project {

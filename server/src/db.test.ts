@@ -1,15 +1,17 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // Base de datos temporal: se fija antes de importar db.ts (que la abre al cargarse).
-process.env.AGENT_OFFICE_DB = join(mkdtempSync(join(tmpdir(), 'agent-office-test-')), 'test.db');
+const TMP = mkdtempSync(join(tmpdir(), 'agent-office-test-'));
+process.env.AGENT_OFFICE_DB = join(TMP, 'test.db');
+after(() => rmSync(TMP, { recursive: true, force: true }));
 const { recordEvent, removeProject, listSessions, db } = await import('./db.js');
 
 const ev = (session_id: string, project: string, event: string, ts = Date.now()) =>
-  recordEvent({ session_id, project, event, tool_name: null, ts, transcript_path: null });
+  recordEvent({ session_id, project, event, tool_name: null, ts, transcript_path: null, cwd: null });
 
 test('quitar un proyecto borra sus sesiones, eventos y tokens, y no toca otros', () => {
   ev('a1', 'alpha', 'SessionStart');

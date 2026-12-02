@@ -3,7 +3,8 @@
 // Reglas de oro:
 //   1. Nunca bloquear ni romper Claude Code: sin stdout, siempre exit 0, corte duro a los ~900 ms.
 //   2. Solo metadatos: se arma una LISTA BLANCA de campos. Prompts, tool_input,
-//      tool_response y mensajes jamás salen de este proceso.
+//      tool_response y mensajes jamás salen de este proceso. El cwd completo se envía
+//      solo al servidor local (127.0.0.1), que lo guarda en su base para "Abrir terminal".
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,7 @@ async function main() {
     tool_name: TOOL_EVENTS.has(event) ? str(input.tool_name) : null,
     ts: Date.now(),
     transcript_path: str(input.transcript_path),
+    cwd: str(input.cwd)?.startsWith('/') ? input.cwd : null,
   };
   if (!payload.session_id || !payload.event) return;
 

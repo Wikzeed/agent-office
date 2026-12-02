@@ -1,5 +1,7 @@
 import { Router } from 'express';
-import { recordEvent, listSessions, removeProject, type HookEvent, type SessionRow } from './db.js';
+import { basename } from 'node:path';
+import { getSession, recordEvent, listSessions, type HookEvent, type SessionRow } from './db.js';
+import { firstCwd } from './transcript.js';
 import { broadcast, sseHandler } from './sse.js';
 import { toView } from './state.js';
 
@@ -10,6 +12,10 @@ const EVENTS = new Set([
 
 const isStr = (v: unknown, max = 4096): v is string =>
   typeof v === 'string' && v.length > 0 && v.length <= max;
+
+/** Ruta absoluta plausible (no se ejecuta nada con ella aquí; solo se guarda en la base local). */
+export const isAbsoluteDir = (v: unknown): v is string =>
+  isStr(v) && v.startsWith('/') && !v.includes('\0') && !v.includes('\n');
 
 /** Valida y reconstruye el evento campo por campo: cualquier otra cosa del body se descarta. */
 export function parseEvent(body: any): HookEvent | null {
@@ -24,6 +30,7 @@ export function parseEvent(body: any): HookEvent | null {
     transcript_path: isStr(body.transcript_path) && body.transcript_path.endsWith('.jsonl')
       ? body.transcript_path
       : null,
+    cwd: isAbsoluteDir(body.cwd) ? body.cwd : null,
   };
 }
 
@@ -32,14 +39,24 @@ const time = (ts: number) => new Date(ts).toLocaleTimeString('es', { hour12: fal
 export const publish = (s: SessionRow) => broadcast('session:update', toView(s));
 export const allViews = () => listSessions().map((s) => toView(s));
 
-export function createRouter(
-  hooks: { onEvent?: (e: HookEvent, s: SessionRow) => void; onRemove?: (ids: string[]) => void } = {},
-) {
+export function createRouter(hooks: { onEvent?: (e: HookEvent, s: SessionRow) => void } = {}) {
   const r = Router();
 
   r.post('/events', (req, res) => {
     const e = parseEvent(req.body);
     if (!e) return res.status(400).json({ ok: false });
+    // La sesión queda anclada a la carpeta donde empezó (desde ahí se hace --resume).
+    const known = getSession(e.session_id);
+    if (known?.cwd) {
+      e.cwd = known.cwd;
+      e.project = known.project;
+    } else {
+      const start = firstCwd(e.transcript_path) ?? e.cwd;
+      if (start) {
+        e.cwd = start;
+        e.project = basename(start);
+      }
+    }
     const session = recordEvent(e);
     if (!session) {
       // sesión quitada de la oficina: respondemos ok para que el hook no note nada
@@ -57,15 +74,6 @@ export function createRouter(
 
   r.get('/api/sessions', (_req, res) => res.json(allViews()));
 
-  r.delete('/api/projects/:name', (req, res) => {
-    const name = req.params.name;
-    const ids = removeProject(name);
-    if (ids.length === 0) return res.status(404).json({ ok: false });
-    console.log(`  · ${name}: quitado de la oficina (${ids.length} sesión/es)`);
-    broadcast('project:removed', { project: name });
-    hooks.onRemove?.(ids);
-    res.json({ ok: true, removed: ids.length });
-  });
   r.get('/stream', (req, res) => sseHandler(req, res, allViews));
 
   return r;

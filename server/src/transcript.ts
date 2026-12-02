@@ -4,7 +4,7 @@
 import { closeSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { getSession, saveUsage, type MessageUsage, type SessionRow } from './db.js';
+import { backfillSessionCwd, getSession, saveUsage, type MessageUsage, type SessionRow } from './db.js';
 import { costOf } from './pricing.js';
 
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
@@ -110,4 +110,40 @@ export function scheduleUsageRead(sessionId: string, onChange: (s: SessionRow) =
       }
     }, delayMs),
   );
+}
+
+/**
+ * Carpeta donde EMPEZÓ la sesión: el primer cwd del transcript. Es desde donde hay que hacer
+ * `claude --resume` (el cwd de los hooks cambia si Claude hace cd durante la sesión).
+ * Solo se lee ese campo, de las primeras líneas.
+ */
+export function firstCwd(transcriptPath: string | null): string | null {
+  const path = safePath(transcriptPath);
+  if (!path) return null;
+  const fd = openSync(path, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(Math.min(fstatSync(fd).size, 1 << 20));
+    const read = readSync(fd, buf, 0, buf.length, 0);
+    for (const line of buf.toString('utf8', 0, read).split('\n')) {
+      if (!line.includes('"cwd"')) continue;
+      try {
+        const cwd = JSON.parse(line).cwd;
+        if (typeof cwd === 'string' && cwd.startsWith('/') && !cwd.includes('\0')) return cwd;
+      } catch {}
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Sesiones registradas antes de guardar el cwd: lo recuperamos del transcript. */
+export function backfillCwd(s: SessionRow): boolean {
+  if (s.cwd) return false;
+  const cwd = firstCwd(s.transcript_path);
+  if (!cwd) return false;
+  backfillSessionCwd(s, cwd);
+  return true;
 }

@@ -1,9 +1,11 @@
 import Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
+import { basename } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ROOT } from './config.js';
 
-const dbPath = process.env.AGENT_OFFICE_DB ?? join(ROOT, 'data', 'agent-office.db');
+export const dbPath = process.env.AGENT_OFFICE_DB ?? join(ROOT, 'data', 'agent-office.db');
 mkdirSync(dirname(dbPath), { recursive: true });
 
 export const db = new Database(dbPath);
@@ -30,6 +32,14 @@ CREATE TABLE IF NOT EXISTS transcript_messages (
   cache_write_1h  INTEGER NOT NULL,
   cost_usd        REAL    NOT NULL,
   PRIMARY KEY (session_id, message_id)
+);
+
+-- Carpetas de proyecto conocidas. El id es un hash opaco del cwd: la API solo expone id y nombre.
+CREATE TABLE IF NOT EXISTS projects (
+  id         TEXT PRIMARY KEY,
+  name       TEXT    NOT NULL,
+  cwd        TEXT    NOT NULL UNIQUE,
+  last_seen  INTEGER NOT NULL
 );
 
 -- Sesiones quitadas de la oficina: sus eventos se ignoran hasta un nuevo SessionStart.
@@ -61,6 +71,14 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 `);
 
+// Migración: la columna cwd llegó después de la primera versión.
+if (!(db.prepare(`PRAGMA table_info(sessions)`).all() as { name: string }[]).some((c) => c.name === 'cwd')) {
+  db.exec(`ALTER TABLE sessions ADD COLUMN cwd TEXT`);
+}
+
+/** Id opaco y estable de una carpeta: nunca se expone la ruta. */
+export const projectIdOf = (cwd: string) => createHash('sha256').update(cwd).digest('hex').slice(0, 16);
+
 export interface HookEvent {
   session_id: string;
   project: string;
@@ -68,6 +86,7 @@ export interface HookEvent {
   tool_name: string | null;
   ts: number;
   transcript_path: string | null;
+  cwd: string | null;
 }
 
 export interface SessionRow {
@@ -88,6 +107,7 @@ export interface SessionRow {
   cache_write: number;
   cost_usd: number;
   transcript_offset: number;
+  cwd: string | null;
 }
 
 const insertEventStmt = db.prepare(
@@ -96,8 +116,8 @@ const insertEventStmt = db.prepare(
 );
 
 const ensureSessionStmt = db.prepare(
-  `INSERT INTO sessions (session_id, project, transcript_path, started_at, last_event_at)
-   VALUES (@session_id, @project, @transcript_path, @ts, @ts)
+  `INSERT INTO sessions (session_id, project, transcript_path, cwd, started_at, last_event_at)
+   VALUES (@session_id, @project, @transcript_path, @cwd, @ts, @ts)
    ON CONFLICT(session_id) DO NOTHING`,
 );
 
@@ -105,8 +125,9 @@ const getSessionStmt = db.prepare(`SELECT * FROM sessions WHERE session_id = ?`)
 
 const updateSessionStmt = db.prepare(
   `UPDATE sessions SET
-     project = @project,
+     project = CASE WHEN cwd IS NOT NULL THEN project ELSE @project END,
      transcript_path = COALESCE(@transcript_path, transcript_path),
+     cwd = COALESCE(cwd, @cwd),
      last_event_at = @last_event_at,
      last_event = @last_event,
      last_tool = @last_tool,
@@ -128,7 +149,8 @@ export const recordEvent = db.transaction((e: HookEvent): SessionRow | null => {
     if (e.event !== 'SessionStart') return null;
     unremoveStmt.run(e.session_id);
   }
-  insertEventStmt.run(e);
+  insertEventStmt.run({ session_id: e.session_id, project: e.project, event: e.event, tool_name: e.tool_name, ts: e.ts });
+  if (e.cwd) upsertProjectDir(basename(e.cwd), e.cwd, e.ts);
   ensureSessionStmt.run(e);
   const s = getSessionStmt.get(e.session_id) as SessionRow;
 
@@ -170,6 +192,7 @@ export const recordEvent = db.transaction((e: HookEvent): SessionRow | null => {
     session_id: e.session_id,
     project: e.project,
     transcript_path: e.transcript_path,
+    cwd: e.cwd,
     last_event_at: Math.max(s.last_event_at, e.ts),
     last_event: e.event,
     last_tool,
@@ -255,5 +278,44 @@ export const removeProject = db.transaction((project: string): string[] => {
     delMessages.run(id);
   }
   db.prepare(`DELETE FROM sessions WHERE project = ?`).run(project);
+  db.prepare(`DELETE FROM projects WHERE name = ?`).run(project);
   return ids;
 });
+
+const upsertProjectStmt = db.prepare(
+  `INSERT INTO projects (id, name, cwd, last_seen) VALUES (@id, @name, @cwd, @ts)
+   ON CONFLICT(cwd) DO UPDATE SET name = excluded.name, last_seen = MAX(last_seen, excluded.last_seen)`,
+);
+
+export function upsertProjectDir(name: string, cwd: string, ts: number) {
+  upsertProjectStmt.run({ id: projectIdOf(cwd), name, cwd, ts });
+}
+
+/** Completa el cwd de una sesión antigua (leído de su transcript). */
+export function backfillSessionCwd(s: SessionRow, cwd: string) {
+  // el proyecto pasa a nombrarse por la carpeta de inicio (corrige escritorios tipo "server" o "src")
+  db.prepare(`UPDATE sessions SET cwd = ?, project = ? WHERE session_id = ? AND cwd IS NULL`).run(cwd, basename(cwd), s.session_id);
+  upsertProjectDir(basename(cwd), cwd, s.last_event_at);
+}
+
+/** Reconstruye la lista de carpetas desde las sesiones (descarta subcarpetas registradas por error). */
+export const rebuildProjectDirs = db.transaction(() => {
+  const rows = db.prepare(`SELECT cwd, MAX(last_event_at) AS ts FROM sessions WHERE cwd IS NOT NULL GROUP BY cwd`).all() as { cwd: string; ts: number }[];
+  db.prepare(`DELETE FROM projects`).run();
+  for (const r of rows) upsertProjectDir(basename(r.cwd), r.cwd, r.ts);
+});
+
+export interface ProjectDir {
+  id: string;
+  name: string;
+  cwd: string;
+  last_seen: number;
+}
+
+export function listProjectDirs(): ProjectDir[] {
+  return db.prepare(`SELECT * FROM projects ORDER BY last_seen DESC`).all() as ProjectDir[];
+}
+
+export function getProjectDir(id: string): ProjectDir | undefined {
+  return db.prepare(`SELECT * FROM projects WHERE id = ?`).get(id) as ProjectDir | undefined;
+}
