@@ -1,6 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,4 +40,33 @@ test('una ruta inexistente responde 404 sin JSON (así la página detecta un ser
   const res = await fetch(`${base}/api/no-existe`, { method: 'DELETE' });
   assert.equal(res.status, 404);
   assert.ok(!(res.headers.get('content-type') ?? '').includes('application/json'));
+});
+
+test('ninguna respuesta se puede cargar dentro de un marco', async () => {
+  for (const path of ['/', '/index.html', '/api/sessions', '/api/projects', '/no-existe']) {
+    const res = await fetch(`${base}${path}`);
+    assert.equal(res.headers.get('x-frame-options'), 'DENY', path);
+    // en el 404 Express pone su propia CSP; ahí basta X-Frame-Options
+    if (res.ok) assert.equal(res.headers.get('content-security-policy'), "frame-ancestors 'none'", path);
+    await res.arrayBuffer();
+  }
+});
+
+test('un Host ajeno (DNS rebinding) recibe 403 también al leer, sin token ni datos', async () => {
+  for (const path of ['/', '/index.html', '/api/health', '/api/sessions', '/api/projects', '/stream']) {
+    const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      // node:http permite falsificar Host (fetch no)
+      const req = http.get(`${base}${path}`, { headers: { host: 'evil.example' } }, (r) => {
+        let body = '';
+        r.on('data', (c) => {
+          body += c;
+          if (r.statusCode === 200) req.destroy(); // /stream no termina solo
+        });
+        r.on('close', () => resolve({ status: r.statusCode!, body }));
+      });
+      req.on('error', reject);
+    });
+    assert.equal(res.status, 403, path);
+    assert.equal(res.body, '', path);
+  }
 });

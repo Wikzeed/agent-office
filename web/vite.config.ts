@@ -28,6 +28,8 @@ export default defineConfig({
   server: {
     host: '127.0.0.1', // solo local, igual que el servidor
     port: 5173,
+    // la página de desarrollo también lleva el token: tampoco se puede enmarcar
+    headers: { 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" },
     proxy: { '/api': target, '/stream': target },
   },
 });

@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,8 @@ process.env.AGENT_OFFICE_DB = join(TMP, 'test.db');
 const { recordEvent, projectIdOf } = await import('./db.js');
 const { createApp, injectToken } = await import('./app.js');
 const { allowedOrigins } = await import('./security.js');
-const { buildScript, launchArgs } = await import('./launcher.js');
+const { buildScript, launchArgs, resolveDir } = await import('./launcher.js');
+const { parseEvent } = await import('./routes.js');
 
 const TOKEN = 'a'.repeat(64);
 const PORT_ORIGIN = 'http://127.0.0.1:4317';
@@ -182,6 +183,40 @@ test('fuera de macOS → 501', async () => {
   });
   s.close();
   assert.equal(r.status, 501);
+});
+
+// ---------- caracteres de control ----------
+
+const CONTROL_NAMES = ['a\rb', 'a\nb', 'a\tb', 'a\x03b', 'a\x15b', 'a\x1bb', 'a\x7fb', 'a\u009bb'];
+
+test('una carpeta con caracteres de control no se abre, ni a través de un enlace', async () => {
+  for (const [i, name] of CONTROL_NAMES.entries()) {
+    const dir = join(TMP, name);
+    mkdirSync(dir);
+    assert.equal(await resolveDir(dir), null, JSON.stringify(name));
+    const link = join(TMP, `enlace-${i}`);
+    symlinkSync(dir, link);
+    assert.equal(await resolveDir(link), null, `enlace a ${JSON.stringify(name)}`);
+  }
+  assert.equal(await resolveDir(PROJ), PROJ); // los espacios siguen valiendo
+});
+
+test('retomar una sesión guardada con una carpeta así no ejecuta nada', async () => {
+  const dir = join(TMP, 'x\x15y');
+  mkdirSync(dir);
+  const sid = '44444444-4444-4444-8444-444444444444';
+  ev(sid, 'SessionStart', dir, 'x');
+  ev(sid, 'SessionEnd', dir, 'x');
+  await rejected('control', good(), 410, { sessionId: sid });
+});
+
+test('un evento con caracteres de control no guarda la carpeta y limpia los textos', () => {
+  for (const name of CONTROL_NAMES) {
+    const e = parseEvent({ session_id: 's', event: 'PreToolUse', project: name, tool_name: name, cwd: `/tmp/${name}` })!;
+    assert.equal(e.cwd, null, JSON.stringify(name));
+    assert.equal(e.project, 'ab');
+    assert.equal(e.tool_name, 'ab');
+  }
 });
 
 // ---------- fugas ----------

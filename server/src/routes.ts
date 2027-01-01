@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { basename } from 'node:path';
 import { getSession, recordEvent, listSessions, type HookEvent, type SessionRow } from './db.js';
 import { firstCwd } from './transcript.js';
+import { hasControlChars, stripControlChars } from './security.js';
 import { broadcast, sseHandler } from './sse.js';
 import { toView } from './state.js';
 
@@ -15,7 +16,7 @@ const isStr = (v: unknown, max = 4096): v is string =>
 
 /** Ruta absoluta plausible (no se ejecuta nada con ella aquí; solo se guarda en la base local). */
 export const isAbsoluteDir = (v: unknown): v is string =>
-  isStr(v) && v.startsWith('/') && !v.includes('\0') && !v.includes('\n');
+  isStr(v) && v.startsWith('/') && !hasControlChars(v);
 
 /** Valida y reconstruye el evento campo por campo: cualquier otra cosa del body se descarta. */
 export function parseEvent(body: any): HookEvent | null {
@@ -23,9 +24,10 @@ export function parseEvent(body: any): HookEvent | null {
   if (!isStr(body.session_id, 200) || !isStr(body.event, 64) || !EVENTS.has(body.event)) return null;
   return {
     session_id: body.session_id,
-    project: isStr(body.project, 256) ? body.project : 'unknown',
+    // project y tool_name terminan en el log: sin secuencias que manipulen la terminal
+    project: (isStr(body.project, 256) && stripControlChars(body.project)) || 'unknown',
     event: body.event,
-    tool_name: isStr(body.tool_name, 200) ? body.tool_name : null,
+    tool_name: (isStr(body.tool_name, 200) && stripControlChars(body.tool_name)) || null,
     ts: Number.isFinite(body.ts) ? Math.trunc(body.ts) : Date.now(),
     transcript_path: isStr(body.transcript_path) && body.transcript_path.endsWith('.jsonl')
       ? body.transcript_path

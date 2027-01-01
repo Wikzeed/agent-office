@@ -10,6 +10,18 @@ import type { RequestHandler } from 'express';
 export const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
 export const TOKEN_HEADER = 'x-agent-office-token';
 
+// Caracteres de control (C0, DEL y C1). Terminal.app recibe la línea como si se tecleara y los
+// interpreta como teclas, así que las comillas no bastan: una ruta que los traiga no se usa.
+const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+export const hasControlChars = (v: string) => CONTROL.test(v);
+export const stripControlChars = (v: string) => v.replace(new RegExp(CONTROL, 'g'), '');
+
+/** Nadie puede cargar el dashboard dentro de un marco (contra clickjacking). */
+export const ANTI_FRAMING_HEADERS = {
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "frame-ancestors 'none'",
+};
+
 export const newToken = () => randomBytes(32).toString('hex');
 
 export function allowedOrigins(...ports: number[]): Set<string> {

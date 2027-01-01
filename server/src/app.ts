@@ -5,7 +5,7 @@ import { ROOT } from './config.js';
 import { getProjectDir, getSession, listProjectDirs, removeProject, type HookEvent } from './db.js';
 import { PROJECT_ID, UUID, launchArgs, resolveDir, type Runner } from './launcher.js';
 import { createRouter } from './routes.js';
-import { LOCAL_HOST, guard } from './security.js';
+import { ANTI_FRAMING_HEADERS, LOCAL_HOST, guard } from './security.js';
 import { broadcast } from './sse.js';
 import { computeState } from './state.js';
 
@@ -27,6 +27,11 @@ export function createApp(opts: AppOptions) {
   const platform = opts.platform ?? process.platform;
   const app = express();
   app.disable('x-powered-by');
+
+  app.use((_req, res, next) => {
+    res.set(ANTI_FRAMING_HEADERS);
+    next();
+  });
 
   // Solo pedidos dirigidos a localhost: bloquea DNS rebinding en todas las rutas.
   app.use((req, res, next) => (LOCAL_HOST.test(req.headers.host ?? '') ? next() : res.status(403).end()));

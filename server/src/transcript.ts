@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { backfillSessionCwd, getSession, saveUsage, type MessageUsage, type SessionRow } from './db.js';
 import { costOf } from './pricing.js';
+import { hasControlChars } from './security.js';
 
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
 let projectsDir: string | null = null;
@@ -128,7 +129,7 @@ export function firstCwd(transcriptPath: string | null): string | null {
       if (!line.includes('"cwd"')) continue;
       try {
         const cwd = JSON.parse(line).cwd;
-        if (typeof cwd === 'string' && cwd.startsWith('/') && !cwd.includes('\0')) return cwd;
+        if (typeof cwd === 'string' && cwd.startsWith('/') && !hasControlChars(cwd)) return cwd;
       } catch {}
     }
     return null;

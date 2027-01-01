@@ -15,7 +15,7 @@ after(() => rmSync(TMP, { recursive: true, force: true }));
 
 const { getSession, listProjectDirs, recordEvent } = await import('./db.js');
 const { createApp } = await import('./app.js');
-const { backfillCwd } = await import('./transcript.js');
+const { backfillCwd, firstCwd } = await import('./transcript.js');
 
 const START = join(TMP, 'mi-app');
 const SUB = join(START, 'server');
@@ -73,4 +73,9 @@ test('un transcript fuera de ~/.claude/projects no se lee', async () => {
   writeFileSync(outside, JSON.stringify({ cwd: '/etc' }) + '\n');
   await post({ session_id: sid, project: 'mi-app', event: 'SessionStart', ts: Date.now(), transcript_path: outside, cwd: START });
   assert.equal(getSession(sid)!.cwd, START);
+});
+
+test('un cwd del transcript con caracteres de control no se usa', () => {
+  const t = transcript('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', [join(TMP, 'a\x15b'), START]);
+  assert.equal(firstCwd(t), START);
 });

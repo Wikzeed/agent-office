@@ -4,9 +4,11 @@
 //   - La carpeta y el id viajan como argv del AppleScript, no se interpolan en su código.
 //   - El AppleScript los escapa con `quoted form of` antes de armar la línea que ejecuta Terminal.
 //   - La carpeta sale siempre de la base local y se verifica que exista y sea un directorio.
+//   - Una carpeta con caracteres de control en su ruta nunca llega a Terminal.
 import { execFile } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
+import { hasControlChars } from './security.js';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const PROJECT_ID = /^[0-9a-f]{16}$/;
@@ -30,11 +32,12 @@ export function launchArgs(dir: string, sessionId?: string): string[] {
   return ['-e', buildScript(false), dir, ...(sessionId ? [sessionId] : [])];
 }
 
-/** Devuelve la ruta real si es una carpeta existente; null si no. */
+/** Devuelve la ruta real si es una carpeta existente y segura de teclear; null si no. */
 export async function resolveDir(cwd: string | null | undefined): Promise<string | null> {
-  if (!cwd || !isAbsolute(cwd) || cwd.includes('\0')) return null;
+  if (!cwd || !isAbsolute(cwd) || hasControlChars(cwd)) return null;
   try {
     const real = await realpath(cwd);
+    if (hasControlChars(real)) return null; // un enlace simbólico puede apuntar a una
     return (await stat(real)).isDirectory() ? real : null;
   } catch {
     return null;

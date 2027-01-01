@@ -119,6 +119,8 @@ npm run service:plist       # muestra el plist sin instalar nada
 | Los endpoints reciben **solo un id** (`sessionId` UUID o `projectId` opaco); la carpeta sale de la base. Cualquier `cwd`, `command` u otro campo del body se ignora. | Que una petición elija qué ruta o comando se ejecuta. |
 | `execFile('osascript', …)` con **argumentos separados**, sin shell. La carpeta y el id llegan al AppleScript como `argv` y se escapan con `quoted form of`. | Inyección de comandos (probado con una carpeta llamada `a b'"; $(touch PWNED) ;#`). |
 | Antes de ejecutar: `realpath` y verificación de que **la carpeta exista** y sea un directorio. | Carpetas borradas o rutas inválidas (responde 410). |
+| Las rutas con **caracteres de control** no se guardan ni se abren (responde 410). | Que Terminal interprete como teclas parte del nombre de una carpeta. |
+| `X-Frame-Options: DENY` y `frame-ancestors 'none'` en todas las respuestas. | Que otra página cargue el dashboard en un marco oculto y te haga hacer clic (clickjacking). |
 | `Host` de loopback, `Origin` obligatorio y permitido, `Sec-Fetch-Site: same-origin`. | DNS rebinding y CSRF. |
 | Solo `Content-Type: application/json`. | CSRF con `<form>` (`text/plain`, `urlencoded`), que no puede enviar JSON sin preflight. |
 | **Token secreto por arranque** en el header `X-Agent-Office-Token`. No hay ningún endpoint que lo entregue: el servidor lo inyecta en el `index.html` que sirve. En desarrollo, Vite lo lee de `data/.runtime-token` (permisos 0600). | Cualquier página que no sea la nuestra. |
